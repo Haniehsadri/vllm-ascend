@@ -201,7 +201,11 @@ class AscendUnquantizedFusedMoEMethod(UnquantizedFusedMoEMethod):
         if model_config is not None and model_config.enable_return_routed_experts:
             capturer = getattr(layer, "_ascend_routed_experts_capturer", None)
             if capturer is not None:
-                capturer.capture(layer_id=layer.layer_id, topk_ids=topk_ids)
+                capturer.capture(
+                    layer_id=layer.layer_id,
+                    topk_ids=topk_ids,
+                    topk_weights=topk_weights,
+                )
 
         if zero_expert_num > 0 and zero_expert_type is not None:
             topk_ids, topk_weights, zero_expert_result = zero_experts_compute(

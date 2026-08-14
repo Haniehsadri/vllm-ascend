@@ -882,14 +882,16 @@ class RecomputeScheduler(Scheduler):
         # Persist per-step routed experts into the scheduler-side slot buffer.
         # MUST precede the per-request routing reads below.
         routing_data = None
+        routing_weights = None
         routing_offsets: dict[str, int] = {}
         if getattr(self, "enable_return_routed_experts", False) and model_runner_output.routed_experts is not None:
             re = model_runner_output.routed_experts
-            self.routed_experts_mgr.store_batch(re.routing_data, re.slot_mapping)
+            self.routed_experts_mgr.store_batch(re.routing_data, re.routing_weights, re.slot_mapping)
             routing_data = re.routing_data.astype(
                 self.routed_experts_mgr.routed_experts_by_slot.dtype,
                 copy=False,
             )
+            routing_weights = re.routing_weights
             offset = 0
             for rid in model_runner_output.req_ids:
                 routing_offsets[rid] = offset
@@ -983,7 +985,9 @@ class RecomputeScheduler(Scheduler):
                     stopped = True
 
             routed_experts = None
+            routed_expert_weights = None
             if self.enable_return_routed_experts and routing_data is not None and new_token_ids:
+                assert routing_weights is not None
                 req_offset = routing_offsets[req_id]
                 end = req_offset + num_tokens_scheduled
                 block_ids = self._re_block_ids.pop(req_id, [])
@@ -996,15 +1000,17 @@ class RecomputeScheduler(Scheduler):
                         assert prompt_start < request.num_prompt_tokens
                     else:
                         prompt_start = 0
-                    routed_experts = self.routed_experts_mgr.get(
+                    routed_experts, routed_expert_weights = self.routed_experts_mgr.get(
                         block_ids,
                         request.num_prompt_tokens,
                         token_start=prompt_start,
                     )
                 elif scheduled_spec_token_ids:
                     routed_experts = routing_data[req_offset : req_offset + len(new_token_ids)]
+                    routed_expert_weights = routing_weights[req_offset : req_offset + len(new_token_ids)]
                 else:
                     routed_experts = routing_data[end - len(new_token_ids) : end]
+                    routed_expert_weights = routing_weights[end - len(new_token_ids) : end]
 
             finish_reason = None
             if stopped:
@@ -1045,6 +1051,7 @@ class RecomputeScheduler(Scheduler):
                         kv_transfer_params=kv_transfer_params,
                         trace_headers=request.trace_headers,
                         routed_experts=routed_experts,
+                        routed_expert_weights=routed_expert_weights,
                         num_nans_in_logits=request.num_nans_in_logits,
                     )
                 )

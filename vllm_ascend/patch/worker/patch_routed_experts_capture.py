@@ -32,7 +32,12 @@ from vllm_ascend.ascend_forward_context import _EXTRA_CTX, MoECommType
 logger = logging.getLogger(__name__)
 
 
-def capture(self, layer_id: int, topk_ids: torch.Tensor) -> None:
+def capture(
+    self,
+    layer_id: int,
+    topk_ids: torch.Tensor,
+    topk_weights: torch.Tensor,
+) -> None:
     """Capture expert routing decisions for a specific layer.
 
     Under data parallelism, ``topk_ids`` may have four different batch
@@ -166,6 +171,18 @@ def capture(self, layer_id: int, topk_ids: torch.Tensor) -> None:
             split_topk_ids = torch.tensor_split(gather_topk_ids, self.tp_size, dim=0)
             dist.all_gather(list(split_topk_ids), topk_ids, get_tp_group().device_group)
             topk_ids = gather_topk_ids
+            gather_topk_weights = torch.empty(
+                gather_topk_ids_shape,
+                dtype=topk_weights.dtype,
+                device=topk_weights.device,
+            )
+            split_topk_weights = torch.tensor_split(gather_topk_weights, self.tp_size, dim=0)
+            dist.all_gather(
+                list(split_topk_weights),
+                topk_weights,
+                get_tp_group().device_group,
+            )
+            topk_weights = gather_topk_weights
             start_loc = 0
             end_loc = token_num_per_dp
         else:
@@ -183,6 +200,7 @@ def capture(self, layer_id: int, topk_ids: torch.Tensor) -> None:
         return
 
     self.device_buffer[:token_num_per_dp, layer_id, :] = topk_ids[start_loc:end_loc, :]
+    self.weight_buffer[:token_num_per_dp, layer_id, :] = topk_weights[start_loc:end_loc, :]
 
 
 RoutedExpertsCapturer.capture = capture

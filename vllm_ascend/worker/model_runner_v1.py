@@ -2520,6 +2520,7 @@ class NPUModelRunner(GPUModelRunner):
                 total = scheduler_output.total_num_scheduled_tokens
                 model_runner_output.routed_experts = RoutedExpertsLists(
                     routing_data=self.routed_experts_cpu[:total].numpy(),
+                    routing_weights=self.routed_expert_weights_cpu[:total].numpy(),
                     slot_mapping=self.routed_experts_slot_mapping_cpu[:total].numpy(),
                 )
             return model_runner_output
@@ -2539,9 +2540,11 @@ class NPUModelRunner(GPUModelRunner):
         routed_experts_snapshot = None
         if self.routed_experts_initialized:
             buf = self.routed_experts_capturer.get_device_buffer()
+            weight_buf = self.routed_experts_capturer.get_weight_buffer()
             total = scheduler_output.total_num_scheduled_tokens
             routed_experts_snapshot = RoutedExpertsTensors(
                 routing_data=buf[:total].clone(),
+                routing_weights=weight_buf[:total].clone(),
                 slot_mapping=self.routed_experts_slot_mapping_device[
                     :total
                 ].clone(),
@@ -2634,8 +2637,12 @@ class NPUModelRunner(GPUModelRunner):
             # without requiring its own synchronize.
             if self.routed_experts_initialized:
                 buf = self.routed_experts_capturer.get_device_buffer()
+                weight_buf = self.routed_experts_capturer.get_weight_buffer()
                 total = scheduler_output.total_num_scheduled_tokens
                 self.routed_experts_cpu[:total].copy_(buf[:total], non_blocking=True)
+                self.routed_expert_weights_cpu[:total].copy_(
+                    weight_buf[:total], non_blocking=True
+                )
                 self.routed_experts_slot_mapping_cpu[:total].copy_(
                     self.routed_experts_slot_mapping_device[:total],
                     non_blocking=True,
